@@ -24,10 +24,8 @@ PdhIniciar() {
     if (est != 0)
         return {q: 0, c: Map(), err: Map("abrir", est)}
     c := Map(), err := Map()
-    rutas := Map("gpu", "\GPU Engine(*)\Utilization Percentage"
-               , "disco", "\PhysicalDisk(_Total)\% Idle Time"
-               , "rx", "\Network Interface(*)\Bytes Received/sec"
-               , "tx", "\Network Interface(*)\Bytes Sent/sec")
+    rutas := Map("gpu", "\GPU Engine(*)\Utilization Percentage"      ; la red no: la mide RedVelocidad
+               , "disco", "\PhysicalDisk(_Total)\% Idle Time")
     for nombre, ruta in rutas {
         h := 0
         est := DllCall("pdh\PdhAddEnglishCounterW", "Ptr", consulta, "Str", ruta, "UPtr", 0, "Ptr*", &h, "UInt")
@@ -58,13 +56,6 @@ PdhArray(h) {
         out.Push([p ? StrGet(p, "UTF-16") : "", NumGet(buf, off + 16, "Double")])
     }
     return out
-}
-
-PdhSuma(h) {
-    s := 0.0
-    for it in PdhArray(h)
-        s += it[2]
-    return s
 }
 
 ; Uso de la GPU: suma los procesos de cada tarjeta y muestra la mas ocupada
@@ -187,19 +178,14 @@ CerrarRecursos() {
         return
     st := gRec
     gRec := 0
-    try DllCall("gdiplus\GdipDeleteGraphics", "Ptr", st.gfx)
-    try DllCall("SelectObject", "Ptr", st.hdc, "Ptr", st.obm)
-    try DllCall("DeleteObject", "Ptr", st.hbm)
-    try DllCall("DeleteDC", "Ptr", st.hdc)
-    try st.gui.Destroy()
+    CerrarCapa(st)
+    ReacomodarTarjetas()
 }
 
 CrearRecursos(pantalla, esquina) {
     global gRec
     GdipIniciar()
-    n := IsNumber(pantalla) ? Integer(pantalla) : 1
-    if (n < 1 || n > MonitorGetCount())
-        n := MonitorGetPrimary()
+    n := PantallaReal(pantalla)
     viejo := DllCall("SetThreadDpiAwarenessContext", "Ptr", -4, "Ptr")
     try {
         MonitorGetWorkArea(n, &l, &t, &r, &b)
@@ -207,28 +193,12 @@ CrearRecursos(pantalla, esquina) {
         dpi := 96, dpiY := 96
         try DllCall("Shcore\GetDpiForMonitor", "Ptr", hMon, "Int", 0, "UInt*", &dpi, "UInt*", &dpiY)
         k := dpi / 96
-        ancho := Round(300 * k), alto := Round(282 * k), m := Round(16 * k)
-        pos := PosicionWidget(n, esquina, ancho, alto, k), x := pos.x, y := pos.y
-
-        gv := Gui("+AlwaysOnTop -Caption +ToolWindow +E0x80000 +E0x20 -DPIScale")
-        gv.Show(Format("NA x{} y{} w{} h{}", x, y, ancho, alto))
-
-        bi := Buffer(40, 0)
-        NumPut("UInt", 40, bi, 0)
-        NumPut("Int", ancho, bi, 4)
-        NumPut("Int", -alto, bi, 8)
-        NumPut("UShort", 1, bi, 12)
-        NumPut("UShort", 32, bi, 14)
-        hdc := DllCall("CreateCompatibleDC", "Ptr", 0, "Ptr")
-        bits := 0
-        hbm := DllCall("CreateDIBSection", "Ptr", hdc, "Ptr", bi, "UInt", 0, "Ptr*", &bits, "Ptr", 0, "UInt", 0, "Ptr")
-        obm := DllCall("SelectObject", "Ptr", hdc, "Ptr", hbm, "Ptr")
-        gfx := 0
-        DllCall("gdiplus\GdipCreateFromHDC", "Ptr", hdc, "Ptr*", &gfx)
-        DllCall("gdiplus\GdipSetSmoothingMode", "Ptr", gfx, "Int", 4)
-        DllCall("gdiplus\GdipSetPixelOffsetMode", "Ptr", gfx, "Int", 2)
-        DllCall("gdiplus\GdipSetTextRenderingHint", "Ptr", gfx, "Int", 4)
-        gRec := {gui: gv, hdc: hdc, hbm: hbm, obm: obm, gfx: gfx, k: k, ancho: ancho, alto: alto, x: x, y: y, fo: Fuentes(k)}
+        ancho := Round(300 * k), alto := Round(282 * k)
+        pos := PosicionWidget(n, esquina, ancho, alto, k)
+        st := CrearCapa(pos.x, pos.y, ancho, alto)
+        st.k := k, st.fo := Fuentes(k), st.mon := n, st.esquina := esquina, st.orden := NuevoOrden()
+        gRec := st
+        ReacomodarTarjetas()
     } finally {
         if viejo
             DllCall("SetThreadDpiAwarenessContext", "Ptr", viejo, "Ptr")
@@ -236,9 +206,34 @@ CrearRecursos(pantalla, esquina) {
 }
 
 RecursosTick() {
-    global gCpuPrev, gPdh
-    if !gRec
+    if !(st := gRec)
         return
+    d := MedirRecursos()
+    if (gRec != st)                           ; lo cerraste mientras medía (la primera medida tarda): ya no hay tarjeta
+        return
+
+    ; --- Historial (ultimos 40 segundos) ---
+    Historial("cpu", d.cpu)
+    Historial("ram", d.ram)
+    if (d.gpu != "")
+        Historial("gpu", d.gpu)
+    Historial("rx", d.rx)
+    Historial("tx", d.tx)
+
+    static ticks := 0, diagHecho := false
+    ticks += 1
+    if (ticks = 5 && !diagHecho && (d.gpu = "" || d.disco = "")) {
+        diagHecho := true
+        try DiagnosticoRecursos()
+    }
+
+    gRec.ultimo := d                          ; para repintarlo sin medir otra vez (vidrio claro/oscuro)
+    DibujarRecursos(d)
+}
+
+; CPU, RAM, GPU, disco, red y bateria
+MedirRecursos() {
+    global gCpuPrev, gPdh
     d := {}
     ; --- CPU ---
     idle := 0, kern := 0, user := 0
@@ -278,34 +273,14 @@ RecursosTick() {
         }
     }
     red := RedVelocidad()
-    if IsObject(red) {
+    if IsObject(red)
         d.rx := red[1], d.tx := red[2]
-    } else if (IsObject(gPdh) && gPdh.c.Has("rx")) {
-        d.rx := PdhSuma(gPdh.c["rx"])
-        d.tx := gPdh.c.Has("tx") ? PdhSuma(gPdh.c["tx"]) : 0
-    }
 
     ; --- Bateria ---
     sps := Buffer(12, 0)
     DllCall("GetSystemPowerStatus", "Ptr", sps)
     d.ac := NumGet(sps, 0, "UChar"), d.bat := NumGet(sps, 2, "UChar")
-
-    ; --- Historial (ultimos 40 segundos) ---
-    Historial("cpu", d.cpu)
-    Historial("ram", d.ram)
-    if (d.gpu != "")
-        Historial("gpu", d.gpu)
-    Historial("rx", d.rx)
-    Historial("tx", d.tx)
-
-    static ticks := 0, diagHecho := false
-    ticks += 1
-    if (ticks = 5 && !diagHecho && (d.gpu = "" || d.disco = "")) {
-        diagHecho := true
-        try DiagnosticoRecursos()
-    }
-
-    DibujarRecursos(d)
+    return d
 }
 
 Historial(id, v) {
@@ -318,26 +293,16 @@ Historial(id, v) {
 }
 
 DibujarRecursos(d) {
-    st := gRec, k := st.k, gfx := st.gfx, fo := st.fo
+    st := gRec, k := st.k, gfx := st.gfx, fo := Fuentes(k)
     GRIS := 0xFF8B8B93, BLANCO := 0xFFF4F4F5
     pad := 16 * k
-    DllCall("gdiplus\GdipGraphicsClear", "Ptr", gfx, "UInt", 0)
-
-    ; Fondo con borde suave
-    ruta := RutaRedondeada(0.5, 0.5, st.ancho - 1, st.alto - 1, 18 * k)
-    br := Pincel(0xF2131316)
-    DllCall("gdiplus\GdipFillPath", "Ptr", gfx, "Ptr", br, "Ptr", ruta)
-    BorrarPincel(br)
-    pe := Lapiz(0x24FFFFFF, 1)
-    DllCall("gdiplus\GdipDrawPath", "Ptr", gfx, "Ptr", pe, "Ptr", ruta)
-    BorrarLapiz(pe)
-    DllCall("gdiplus\GdipDeletePath", "Ptr", ruta)
+    FondoWidget(st)                      ; fondo con el diseno elegido
 
     ; Encabezado
     br := Pincel(0xFF4ADE80)
     DllCall("gdiplus\GdipFillEllipse", "Ptr", gfx, "Ptr", br, "Float", pad, "Float", 18 * k, "Float", 6 * k, "Float", 6 * k)
     BorrarPincel(br)
-    DibujarTexto(gfx, "RECURSOS", pad + 12 * k, 12 * k, 150 * k, 18 * k, fo.tit, GRIS, fo.izq)
+    DibujarTexto(gfx, "Recursos", pad + 12 * k, 12 * k, 150 * k, 18 * k, fo.tit, GRIS, fo.izq)
     DibujarTexto(gfx, FormatTime(, "HH:mm"), st.ancho - pad - 80 * k, 12 * k, 80 * k, 18 * k, fo.tit, GRIS, fo.der)
 
     ; Filas con grafica
@@ -353,7 +318,7 @@ DibujarRecursos(d) {
         tope := Max(tope, v)
     for v in gHist["tx"]
         tope := Max(tope, v)
-    FilaGrafica(st, y, "RED  ·  ↑ " FmtVel(d.tx), "↓ " FmtVel(d.rx), "", gHist["rx"], tope * 1.15, 0xFF22D3EE, gHist["tx"], 0xFFF472B6, true)
+    FilaGrafica(st, y, "Red  ·  ↑ " FmtVel(d.tx), "↓ " FmtVel(d.rx), "", gHist["rx"], tope * 1.15, 0xFF22D3EE, gHist["tx"], 0xFFF472B6, true)
     y += fila
 
     ; Pie: disco y bateria
@@ -371,23 +336,13 @@ DibujarRecursos(d) {
         batTxt := d.bat "%" (d.ac = 1 ? "  ·  cargando" : ""), batCol := d.bat < 20 ? 0xFFF87171 : d.bat < 40 ? 0xFFFBBF24 : 0xFF4ADE80
     DibujarTexto(gfx, batTxt, mitad + 50 * k, yy, mitad - 50 * k - pad, 20 * k, fo.chip, batCol, fo.izq)
 
-    ; Mostrar en pantalla (ventana con transparencia por pixel)
-    viejo := DllCall("SetThreadDpiAwarenessContext", "Ptr", -4, "Ptr")
-    try {
-        pt := Buffer(8), sz := Buffer(8), src := Buffer(8, 0)
-        NumPut("Int", st.x, pt, 0), NumPut("Int", st.y, pt, 4)
-        NumPut("Int", st.ancho, sz, 0), NumPut("Int", st.alto, sz, 4)
-        DllCall("UpdateLayeredWindow", "Ptr", st.gui.Hwnd, "Ptr", 0, "Ptr", pt, "Ptr", sz, "Ptr", st.hdc, "Ptr", src, "UInt", 0, "UInt*", 0x01FF0000, "UInt", 2)
-    } finally {
-        if viejo
-            DllCall("SetThreadDpiAwarenessContext", "Ptr", viejo, "Ptr")
-    }
+    MostrarCapa(st)                      ; ventana con transparencia por pixel
 }
 
 ColorCarga(p) => (p = "") ? 0xFFF4F4F5 : p >= 85 ? 0xFFF87171 : p >= 60 ? 0xFFFBBF24 : 0xFFF4F4F5
 
 FilaGrafica(st, y, etiqueta, valor, pct, datos, tope, color, datos2 := 0, color2 := 0, mediano := false) {
-    k := st.k, gfx := st.gfx, fo := st.fo
+    k := st.k, gfx := st.gfx, fo := Fuentes(k)
     pad := 16 * k
     gx := 118 * k, gw := st.ancho - gx - pad, gy := y + 8 * k, gh := 34 * k
     DibujarTexto(gfx, etiqueta, pad, y, st.ancho - 2 * pad, 16 * k, fo.lbl, 0xFF8B8B93, fo.izq)
@@ -413,7 +368,7 @@ Sparkline(gfx, datos, x, y, w, h, tope, argb, k, relleno) {
         NumPut("Float", x0 + paso * i, pts, i * 8)
         NumPut("Float", y + h - v * h, pts, i * 8 + 4)
     }
-    rgb := argb & 0xFFFFFF
+    rgb := ColorTema(argb) & 0xFFFFFF
     if relleno {
         NumPut("Float", x0 + paso * (n - 1), pts, n * 8)
         NumPut("Float", y + h, pts, n * 8 + 4)

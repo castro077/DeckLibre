@@ -102,7 +102,7 @@ LlenarPerfiles() {
             c.SetFont("c93C5FD")
         } else if esSel {
             c.Opt("Background" C_ACC)
-            c.SetFont("cFFFFFF")
+            c.SetFont("c" C_SOBREACC)
         } else {
             c.Opt("Background" C_KEY)
             c.SetFont("c" C_KEYTXT)
@@ -158,7 +158,7 @@ NuevoPerfil(*) {
     d.BackColor := C_BG
     d.MarginX := 22, d.MarginY := 18
     BarraOscura(d)
-    d.SetFont("s8 w700 c" C_MUTED, "Segoe UI")
+    d.SetFont("s8 w700 c" C_MUTED, FUENTE)
     d.Add("Text", "xm w340 Background" C_BG, "PROGRAMA (.exe)")
     d.SetFont("s10 w400 c" C_TXT)
     cb := d.Add("ComboBox", "xm w340 Background" C_KEY, ListaProcesos())

@@ -94,7 +94,7 @@ RestaurarEspacio(nombre) {
                     antes[v] := true
                 SplitPath(ruta, , &dir)
                 try
-                    Run('"' ruta '"', dir)
+                    AbrirComoUsuario(ruta, dir)
                 catch
                     continue
                 h := EsperarVentana(exe, antes, 12)

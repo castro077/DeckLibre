@@ -68,7 +68,7 @@ ItemsHoja() {
 
 MonitorParaHoja(p) {
     if (IsNumber(p) && p >= 1 && p <= MonitorGetCount())
-        return Integer(p)
+        return PantallaReal(p)
     CoordMode("Mouse", "Screen")
     MouseGetPos(&mx, &my)
     loop MonitorGetCount() {
@@ -106,21 +106,12 @@ MostrarHoja(pantalla) {
         x := l + ((r - l) - ancho) // 2
         y := t + ((b - t) - alto) // 2
         st := CrearCapa(x, y, ancho, alto)
-        gfx := st.gfx
+        st.k := k, gfx := st.gfx
         GRIS := 0xFF8B8B93, BLANCO := 0xFFF4F4F5
-
-        DllCall("gdiplus\GdipGraphicsClear", "Ptr", gfx, "UInt", 0)
-        ruta := RutaRedondeada(0.5, 0.5, ancho - 1, alto - 1, 20 * k)
-        br := Pincel(0xF5131316)
-        DllCall("gdiplus\GdipFillPath", "Ptr", gfx, "Ptr", br, "Ptr", ruta)
-        BorrarPincel(br)
-        pe := Lapiz(0x24FFFFFF, 1)
-        DllCall("gdiplus\GdipDrawPath", "Ptr", gfx, "Ptr", pe, "Ptr", ruta)
-        BorrarLapiz(pe)
-        DllCall("gdiplus\GdipDeletePath", "Ptr", ruta)
+        FondoTarjeta(st, 20 * k * TemaW().radio)     ; fondo con el diseno elegido
 
         ; Encabezado
-        DibujarTexto(gfx, "DECKLIBRE", pad * k, 18 * k, 300 * k, 16 * k, fo.tit, GRIS, fo.izq)
+        DibujarTexto(gfx, "DeckLibre", pad * k, 18 * k, 300 * k, 16 * k, fo.tit, GRIS, fo.izq)
         DibujarTexto(gfx, "Tus teclas" (gPerfilActivo != "" ? "  ·  " NombrePerfil(gPerfilActivo) : ""), pad * k, 34 * k, 300 * k, 30 * k, fo.big, BLANCO, fo.izq)
         enBotonera := (gModo = "botonera")
         Chip(gfx, ancho - pad * k - 136 * k, 28 * k, 136 * k, 26 * k, enBotonera ? 0xFF60A5FA : 0xFFFBBF24, enBotonera ? "MODO BOTONERA" : "MODO NORMAL", fo.tit, fo.cen)
@@ -182,6 +173,8 @@ TituloAccion(a) {
         case "temporizador": return a.p1
         case "brillo":   return "Brillo " a.p1
         case "clima":    return "Clima " a.p1
+        case "buds":     return "Audífonos en pantalla"
+        case "budsctl":  return (a.p2 != "" ? a.p2 ": " : "") a.p1
         case "reloj", "calendario", "notas", "micwidget": return NombreWidget(a.t)
         case "texto":    return "Texto: " SubStr(RegExReplace(a.p1, "\{n\}", " "), 1, 28)
         case "sonido":   return "Sonido: " RegExReplace(a.p1, "\.\w+$")

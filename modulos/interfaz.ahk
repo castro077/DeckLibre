@@ -14,7 +14,7 @@ KeyLabel(sc) => ETIQ.Has(sc) ? ETIQ[sc] : EtiquetaChar(sc)
 
 EtiquetaCorta(sc) => (ui.HasOwnProp("cortas") && ui.cortas.Has(sc)) ? ui.cortas[sc] : KeyLabel(sc)
 
-TextoDispositivo(t) => "ID " t.id "   " t.h (InStr(t.h, "ACPI") ? "   (integrado)" : "")
+TextoDispositivo(t) => NombreTeclado(t.h) "   (ID " t.id ")"
 
 ; ---------------- Tipos: nombre, icono y color ----------------
 TipoNombre(id) {
@@ -76,6 +76,8 @@ Describir(a) {
         case "reloj", "calendario", "notas": return "Pantalla " (a.p1 = "" ? "1" : a.p1) "  ·  " (a.p2 = "" ? "Arriba derecha" : a.p2) (a.t = "reloj" && InStr(a.p3, "12") ? "  ·  12 h" : "")
         case "micwidget": return "Solo se ve si está silenciado  ·  " (a.p2 = "" ? "Arriba centro" : a.p2)
         case "clima":    return (a.p1 = "" ? "(sin ciudad)" : a.p1) "  ·  pantalla " (a.p2 = "" ? "1" : a.p2)
+        case "buds":     return "Pantalla " (a.p1 = "" ? "1" : a.p1) "  ·  " (a.p2 = "" ? "Arriba derecha" : a.p2) (InStr(a.p3, "Todos") ? "  ·  todos" : "")
+        case "budsctl":  return a.p1 (a.p2 != "" ? "  ·  " a.p2 : "")
         case "brillo":   return (SubStr(a.p1, 1, 1) = "-" ? "Bajar " SubStr(a.p1, 2) : SubStr(a.p1, 1, 1) = "+" ? "Subir " SubStr(a.p1, 2) : "Poner en " a.p1) "%"
         default:        return ""
     }
@@ -105,22 +107,29 @@ ConstruirGui() {
     X0 := 24, ANCHO := Round(19.5 * U)
 
     ; --- Encabezado ---
-    g.SetFont("s20 w400 cFFFFFF", "Segoe MDL2 Assets")
-    g.Add("Text", "x24 y16 w50 h50 +0x200 Center Background" C_ACC, Chr(0xE765))
-    g.SetFont("s19 w700 c" C_TXT, "Segoe UI")
-    g.Add("Text", "x88 y12 w400 Background" C_BG, "DeckLibre")
-    g.SetFont("s9 w400 c" C_MUTED)
-    g.Add("Text", "x90 y48 w420 Background" C_BG, "Haz clic en una tecla y dale superpoderes")
-    g.SetFont("s10 w700")
-    ui.pillModo := g.Add("Text", "x" (X0 + ANCHO - 300) " y22 w188 h38 +0x200 +0x80 Center", "")
-    ui.pillModo.OnEvent("Click", AlternarModo)
+    g.SetFont("s20 w400 c" C_TXT, "Segoe MDL2 Assets")              ; el logo: una tecla con su canto
+    g.Add("Text", "x24 y16 w50 h47 +0x200 Center Background" C_KEY, Chr(0xE765))
+    g.Add("Text", "x24 y63 w50 h4 Background" C_CANTO)
+    g.SetFont("s21 w600 c" C_TXT, FUENTE)
+    g.Add("Text", "x88 y12 w260 Background" C_BG, "DeckLibre")
+    g.SetFont("s10 w400 c" C_MUTED)
+    g.Add("Text", "x90 y48 w290 Background" C_BG, "Elige una tecla y dile qué hacer")
+    ; el modo: un interruptor de dos posiciones (la tecla hundida es la que esta puesta)
     g.SetFont("s10 w600")
+    ui.segModo := Map()
+    for i, m in [["botonera", "Botonera"], ["normal", "Normal"]] {
+        c := g.Add("Text", Format("x{} y22 w96 h35 +0x200 +0x80 Center", X0 + ANCHO - 420 + (i - 1) * 98), m[2])
+        c.OnEvent("Click", ((modo, *) => SetModo(modo)).Bind(m[1]))
+        ui.segModo[m[1]] := {c: c, canto: g.Add("Text", Format("x{} y57 w96 h3", X0 + ANCHO - 420 + (i - 1) * 98))}
+    }
+    g.SetFont("s10 w600")
+    Boton(g, "x" (X0 + ANCHO - 216) " y22 w104 h38", "Diseño", AbrirDiseno)
     Boton(g, "x" (X0 + ANCHO - 104) " y22 w104 h38", "Ajustes", AbrirAjustes)
 
     ; --- Perfiles (chips) ---
     y := 86
-    g.SetFont("s8 w700 c" C_MUTED)
-    g.Add("Text", "x24 y" y " w60 +0x80 Background" C_BG, "PERFIL")
+    g.SetFont("s10 w600 c" C_MUTED)
+    g.Add("Text", "x24 y" (y - 2) " w60 +0x80 Background" C_BG, "Perfil")
     g.SetFont("s9 w400 c" C_MUTED)
     g.Add("Text", "x84 y" (y - 1) " w" (ANCHO - 60) " +0x80 +0x4000 Background" C_BG, "Las teclas pueden cambiar según la app que tengas al frente")
     y += 20
@@ -160,7 +169,7 @@ ConstruirGui() {
     y += 18
     g.SetFont("s24 w400 c" C_MUTED, "Segoe MDL2 Assets")
     ui.preview := g.Add("Text", Format("x24 y{} w66 h66 +0x200 Center Background{}", y, C_KEY), Chr(0xE710))
-    g.SetFont("s15 w700 c" C_TXT, "Segoe UI")
+    g.SetFont("s15 w700 c" C_TXT, FUENTE)
     ui.lblTecla := g.Add("Text", "x106 y" (y - 2) " w380 h30 +0x200 +0x80 Background" C_BG, "Elige una tecla del dibujo")
     g.SetFont("s10 w400 c" C_TXT)
     ui.edNombre := g.Add("Edit", "x106 y" (y + 36) " w380 h28 -E0x200 Background" C_KEY)
@@ -184,7 +193,7 @@ ConstruirGui() {
     g.Add("Text", "x" (X0 + 480) " y" (y + 7) " w" (ANCHO - 480) " Right Background" C_BG, "Mantener = 0.4 s   ·   Doble = dos toques rápidos")
 
     y += 40
-    g.SetFont("s10 cE4E4E7", "Segoe UI")
+    g.SetFont("s10 c" C_TXT, FUENTE)
     ui.lv := g.Add("ListView", "x24 y" y " w" ANCHO " h128 -Multi -Hdr -E0x200 +LV0x10000 Background" C_PANEL, ["Acción", "Detalle"])
     Tema(ui.lv)
     ui.lv.ModifyCol(1, 230)
@@ -212,19 +221,14 @@ ConstruirGui() {
 ActualizarEstadoGui() {
     if !gCfgGui
         return
-    if (gModo = "botonera") {
-        ui.pillModo.Opt("Background1D3A6B")
-        ui.pillModo.SetFont("c93C5FD")
-        ui.pillModo.Text := "●   MODO BOTONERA"
-    } else {
-        ui.pillModo.Opt("Background4A3410")
-        ui.pillModo.SetFont("cFCD34D")
-        ui.pillModo.Text := "●   MODO NORMAL"
+    for m, s in ui.segModo {                     ; la posicion puesta: tecla hueso; la otra, tecla carbon
+        on := (m = gModo)
+        s.c.Opt("Background" (on ? C_ACC : C_KEY))
+        s.c.SetFont("c" (on ? C_SOBREACC : C_KEYTXT))
+        s.canto.Opt("Background" (on ? "9F9A8E" : C_CANTO))
+        s.c.Redraw(), s.canto.Redraw()
     }
-    ui.pillModo.Redraw()
-    ext := (gPrincipalHandle = "") ? "sin teclado principal configurado" : (PrincipalPresente() ? "teclado principal conectado" : "teclado principal no detectado")
-    lap := gBotoneraId ? "botonera = ID " gBotoneraId : "botonera sin detectar"
-    ui.lblInfo.Text := lap "   ·   " ext "   ·   perfil activo: " NombrePerfil(gPerfilActivo) "   ·   " (A_IsAdmin ? "como administrador" : "sin permisos de admin") "   ·   Ctrl+Alt+F12 cambia el modo"
+    ui.lblInfo.Text := EstadoTeclados() "   Perfil: " NombrePerfil(gPerfilActivo) ".   Ctrl+Alt+F12 cambia el modo."
 }
 
 ; ---------------- Teclado dibujado ----------------
@@ -234,8 +238,17 @@ PintarTeclas() {
 }
 
 DibujarTecladoGui() {
+    global gSinTema
     if (!gCfgGui || !ui.HasOwnProp("picTec"))
         return
+    Critical                                   ; el teclado del configurador no usa el tema de los widgets
+    gSinTema := true
+    try DibujarTecladoGuiSinTema()
+    gSinTema := false
+    Critical "Off"
+}
+
+DibujarTecladoGuiSinTema() {
     GdipIniciar()
     s := A_ScreenDPI / 96
     W := Round(ui.tecW * s), H := Round(ui.tecH * s)
@@ -245,7 +258,7 @@ DibujarTecladoGui() {
     DllCall("gdiplus\GdipSetSmoothingMode", "Ptr", gfx, "Int", 4)
     DllCall("gdiplus\GdipSetPixelOffsetMode", "Ptr", gfx, "Int", 2)
     DllCall("gdiplus\GdipSetTextRenderingHint", "Ptr", gfx, "Int", 4)
-    DllCall("gdiplus\GdipGraphicsClear", "Ptr", gfx, "UInt", 0xFF18181B)
+    DllCall("gdiplus\GdipGraphicsClear", "Ptr", gfx, "UInt", 0xFF1E1F23)
     fo := Fuentes(s)
     mapa := MapaEdit()
     ui.rects := Map()
@@ -261,7 +274,7 @@ DibujarTecladoGui() {
     for k in NUMPAD
         DibujarTecla(gfx, fo, mapa, k[1], (15.5 + k[2]) * U * s, k[3] * U * s, (k[4] * U - GAP) * s, (k[5] * U - GAP) * s, s)
     hbm := 0
-    DllCall("gdiplus\GdipCreateHBITMAPFromBitmap", "Ptr", bmp, "Ptr*", &hbm, "UInt", 0xFF18181B)
+    DllCall("gdiplus\GdipCreateHBITMAPFromBitmap", "Ptr", bmp, "Ptr*", &hbm, "UInt", 0xFF1E1F23)
     DllCall("gdiplus\GdipDeleteGraphics", "Ptr", gfx)
     DllCall("gdiplus\GdipDisposeImage", "Ptr", bmp)
     viejo := SendMessage(0x172, 0, hbm, ui.picTec)          ; STM_SETIMAGE
@@ -283,51 +296,41 @@ DibujarTecla(gfx, fo, mapa, sc, x, y, w, h, s) {
     r := 7 * s
     alto := h - 4 * s
 
-    ; base oscura: da la sensacion de tecla de verdad
+    ; el canto de la tecla: oscuro, o la luz de su categoria si tiene una accion (como una tecla RGB)
+    col := k ? ColorTipo(PrimeraAccion(k).t) : 0, rgb := col & 0xFFFFFF
     ruta := RutaRedondeada(x + 1, y + 3 * s, w - 2, h - 3 * s, r)
-    br := Pincel(0xFF0C0C0E)
+    br := Pincel(k ? (((heredada ? 0x55 : 0xE0) << 24) | rgb) : 0xFF141518)
     DllCall("gdiplus\GdipFillPath", "Ptr", gfx, "Ptr", br, "Ptr", ruta)
     BorrarPincel(br)
     DllCall("gdiplus\GdipDeletePath", "Ptr", ruta)
 
-    ; cara de la tecla
+    ; la cara: carbon; la elegida, color hueso
     ruta := RutaRedondeada(x + 1, y + 1, w - 2, alto, r)
-    br := Pincel(hov ? 0xFF37373F : 0xFF29292F)
+    br := Pincel(sel ? 0xFFE6E1D6 : hov ? 0xFF393A41 : 0xFF2E2F35)
     DllCall("gdiplus\GdipFillPath", "Ptr", gfx, "Ptr", br, "Ptr", ruta)
     BorrarPincel(br)
-    if k {
-        col := ColorTipo(PrimeraAccion(k).t), rgb := col & 0xFFFFFF
-        br := Pincel(((heredada ? 0x12 : (hov ? 0x4A : 0x36)) << 24) | rgb)
-        DllCall("gdiplus\GdipFillPath", "Ptr", gfx, "Ptr", br, "Ptr", ruta)
-        BorrarPincel(br)
-        pe := Lapiz(((heredada ? 0x45 : 0xC0) << 24) | rgb, 1.4 * s)
-    } else
-        pe := Lapiz(0x18FFFFFF, 1)
+    pe := Lapiz(sel ? 0x40FFFFFF : 0x12FFF6E8, 1)
     DllCall("gdiplus\GdipDrawPath", "Ptr", gfx, "Ptr", pe, "Ptr", ruta)
     BorrarLapiz(pe)
-    if sel {
-        pe := Lapiz(0xFFFFFFFF, 2.2 * s)
-        DllCall("gdiplus\GdipDrawPath", "Ptr", gfx, "Ptr", pe, "Ptr", ruta)
-        BorrarLapiz(pe)
-    }
     DllCall("gdiplus\GdipDeletePath", "Ptr", ruta)
+    tinta := sel ? 0xFF1E1F23 : 0xFFECE9E2       ; la letra impresa en la tecla
 
     if k {
-        ; icono de la accion + letra chiquita arriba a la izquierda
-        DibujarTexto(gfx, IconoTipo(PrimeraAccion(k).t), x, y + 4 * s, w, alto - 2 * s, fo.ico, heredada ? (0x90000000 | rgb) : (sel ? 0xFFFFFFFF : col), fo.cen)
-        DibujarTexto(gfx, EtiquetaCorta(sc), x + 5 * s, y + 2 * s, w - 8 * s, 12 * s, fo.mini, heredada ? 0x80FFFFFF : 0xC8FFFFFF, fo.izq)
+        ; icono de la accion en su color + letra chiquita arriba a la izquierda
+        DibujarTexto(gfx, IconoTipo(PrimeraAccion(k).t), x, y + 4 * s, w, alto - 2 * s, fo.ico, sel ? tinta : heredada ? (0x90000000 | rgb) : col, fo.cen)
+        DibujarTexto(gfx, EtiquetaCorta(sc), x + 5 * s, y + 2 * s, w - 8 * s, 12 * s, fo.mini, heredada ? 0x80ECE9E2 : (0xC8000000 | (tinta & 0xFFFFFF)), fo.izq)
         ; puntitos abajo a la derecha: mantener / doble toque
         dx := x + w - 9 * s
         for lista in [k.doble, k.mantener] {
             if lista.Length {
-                br := Pincel(0xE6FFFFFF)
+                br := Pincel(0xE6000000 | (tinta & 0xFFFFFF))
                 DllCall("gdiplus\GdipFillEllipse", "Ptr", gfx, "Ptr", br, "Float", dx, "Float", y + alto - 7 * s, "Float", 4 * s, "Float", 4 * s)
                 BorrarPincel(br)
                 dx -= 6 * s
             }
         }
     } else {
-        DibujarTexto(gfx, EtiquetaCorta(sc), x, y, w, alto, fo.tecla, sel ? 0xFFFFFFFF : (hov ? 0xFFE4E4E7 : 0xFF8B8B93), fo.cen)
+        DibujarTexto(gfx, EtiquetaCorta(sc), x, y, w, alto, fo.tecla, sel ? tinta : (hov ? 0xFFECE9E2 : 0xFF8D8A84), fo.cen)
     }
 }
 
@@ -491,7 +494,7 @@ PintarTabs() {
         n := (gSel && MapaEdit().Has(gSel)) ? ListaDe(MapaEdit()[gSel], cual).Length : 0
         sel := (cual = gLista)
         c.Opt("Background" (sel ? C_ACC : C_KEY))
-        c.SetFont("c" (sel ? "FFFFFF" : C_KEYTXT))
+        c.SetFont("c" (sel ? C_SOBREACC : C_KEYTXT))
         c.Text := NombreLista(cual) (n ? "  (" n ")" : "")
         c.Redraw()
     }
@@ -576,7 +579,7 @@ GaleriaAcciones(fila, previo := 0) {
     TW := 104, TH := 60, SEP := 8, COLS := 9
     anchoTotal := COLS * TW + (COLS - 1) * SEP
     cuando := (gLista = "mantener") ? "al mantenerla presionada" : (gLista = "doble") ? "al tocarla dos veces" : "al tocarla"
-    d.SetFont("s16 w700 c" C_TXT, "Segoe UI")
+    d.SetFont("s16 w700 c" C_TXT, FUENTE)
     d.Add("Text", "x24 y16 w" anchoTotal " Background" C_BG, "¿Qué hará la tecla " KeyLabel(gSel) "?")
     d.SetFont("s9 w400 c" C_MUTED)
     d.Add("Text", "x24 y52 w" anchoTotal " Background" C_BG, "Elige una acción para " cuando ". Después ajustas los detalles.")
@@ -590,7 +593,7 @@ GaleriaAcciones(fila, previo := 0) {
             continue
         hex := HexColor(cat.color)
         d.Add("Text", Format("x24 y{} w10 h10 Background{}", y + 4, hex))
-        d.SetFont("s9 w700 c" hex, "Segoe UI")
+        d.SetFont("s9 w700 c" hex, FUENTE)
         d.Add("Text", Format("x42 y{} w400 Background{}", y, C_BG), StrUpper(cat.n))
         y += 24
         for i, t in deCat {
@@ -601,13 +604,13 @@ GaleriaAcciones(fila, previo := 0) {
             c.OnEvent("Click", Elegir.Bind(t.id))
             gHoverMap[c.Hwnd] := {c: c, bg: "2A2A30", fg: hex, hov: "3A3A44"}
             controles.Push(c)
-            d.SetFont("s8 w600 cE4E4E7", "Segoe UI")
+            d.SetFont("s8 w600 c" C_TXT, FUENTE)
             lb := d.Add("Text", Format("x{} y{} w{} h34 Center Background{}", tx, ty + TH + 5, TW, C_BG), CortoTipo(t.id))
             lb.OnEvent("Click", Elegir.Bind(t.id))
         }
         y += Ceil(deCat.Length / COLS) * (TH + 40) + 6
     }
-    d.SetFont("s10 w400", "Segoe UI")
+    d.SetFont("s10 w400", FUENTE)
     controles.Push(Boton(d, Format("x{} y{} w120 h34", 24 + anchoTotal - 120, y + 2), "Cancelar", (*) => Cerrar()))
     d.OnEvent("Close", (*) => Cerrar())
     d.OnEvent("Escape", (*) => Cerrar())
@@ -630,6 +633,8 @@ ValoresPorDefecto(id) {
         case "notas":        return ["1", "Arriba derecha", "Sí"]
         case "micwidget":    return ["1", "Arriba centro", ""]
         case "clima":        return ["", "1", "Arriba derecha"]
+        case "buds":         return ["1", "Arriba derecha", "Solo los conectados"]
+        case "budsctl":      return ["Conectar / desconectar", PrimerAudioBt(), ""]
         case "sonido":       return ["", "80", "Sí"]
         case "hoja":         return ["Donde está el mouse", "", ""]
         case "recursos":     return ["1", "Arriba derecha", ""]
@@ -642,6 +647,11 @@ ValoresPorDefecto(id) {
     }
 }
 
+PrimerAudioBt() {
+    nombres := BtNombresAudio()
+    return nombres.Length ? nombres[1] : ""
+}
+
 SugerenciasCampo(sug) {
     if (Type(sug) != "String")
         return sug
@@ -650,6 +660,7 @@ SugerenciasCampo(sug) {
         case "@sonidos":  return ListaSonidos()
         case "@espacios": return ListaEspacios()
         case "@apps":     return ListaAppsNombres()
+        case "@audiobt":  return BtNombresAudio()
         default:          return ListaProcesos()
     }
 }
@@ -697,6 +708,13 @@ FormularioAccion(fila, id, previo := 0) {
         if (id = "sonido") {
             DirCreate(CARPETA_SONIDOS)
             f := FileSelect(3, CARPETA_SONIDOS, "Elige el sonido", "Audio (*.mp3; *.wav; *.m4a; *.wma; *.flac)")
+            if (f != "" && InStr(f, CARPETA_SONIDOS "\") != 1) {   ; de otra carpeta (Descargas...): se copia, asi la tecla no se rompe si lo borras
+                SplitPath(f, &nom)
+                if !FileExist(CARPETA_SONIDOS "\" nom)
+                    try FileCopy(f, CARPETA_SONIDOS "\" nom)
+                if (FileExist(CARPETA_SONIDOS "\" nom) && FileGetSize(CARPETA_SONIDOS "\" nom) = FileGetSize(f))   ; si ya habia otro con ese nombre, se deja la ruta
+                    f := CARPETA_SONIDOS "\" nom
+            }
             if (f != "" && InStr(f, CARPETA_SONIDOS "\") = 1)
                 f := SubStr(f, StrLen(CARPETA_SONIDOS) + 2)   ; solo el nombre si esta en la carpeta Sonidos
         } else
@@ -726,7 +744,7 @@ FormularioAccion(fila, id, previo := 0) {
     ; --- encabezado: icono, nombre y categoria ---
     d.SetFont("s22 w400 c" hex, "Segoe MDL2 Assets")
     d.Add("Text", "x24 y18 w58 h58 +0x200 Center Background2A2A30", IconoTipo(id))
-    d.SetFont("s14 w700 c" C_TXT, "Segoe UI")
+    d.SetFont("s14 w700 c" C_TXT, FUENTE)
     d.Add("Text", "x96 y20 w220 h30 +0x80 +0x4000 Background" C_BG, CortoTipo(id))
     d.SetFont("s9 w600 c" hex)
     d.Add("Text", "x96 y52 w220 Background" C_BG, NombreCategoria(id))
@@ -736,12 +754,12 @@ FormularioAccion(fila, id, previo := 0) {
     ; --- campos (solo los que necesita esta accion) ---
     y := 96
     if !tipo.f.Length {
-        d.SetFont("s10 w400 c" C_TXT, "Segoe UI")
+        d.SetFont("s10 w400 c" C_TXT, FUENTE)
         d.Add("Text", "x24 y" y " w" ANCHO_F " Background" C_BG, "Esta acción no necesita nada más. Dale Guardar.")
         y += 30
     }
     for i, campo in tipo.f {
-        d.SetFont("s9 w400 c" C_MUTED, "Segoe UI")
+        d.SetFont("s9 w400 c" C_MUTED, FUENTE)
         d.Add("Text", "x24 y" y " w" ANCHO_F " Background" C_BG, campo[1])
         d.SetFont("s10 c" C_TXT)
         conBuscar := (i = 1 && (id = "abrir" || id = "sonido"))
@@ -752,7 +770,7 @@ FormularioAccion(fila, id, previo := 0) {
             misBotones.Push(Boton(d, "x" (24 + ANCHO_F - 44) " y" (y + 19) " w44 h26", "...", (*) => Buscar()))
         y += 58
     }
-    d.SetFont("s9 w400 c93C5FD", "Segoe UI")
+    d.SetFont("s9 w400 c93C5FD", FUENTE)
     d.Add("Text", "x24 y" (y + 2) " w" ANCHO_F " Background" C_BG, tipo.h)
     y += 46
     d.SetFont("s10 w600")
@@ -789,7 +807,7 @@ AbrirAjustes(*) {
     d.BackColor := C_BG
     d.MarginX := 22, d.MarginY := 18
     BarraOscura(d)
-    d.SetFont("s15 w700 c" C_TXT, "Segoe UI")
+    d.SetFont("s15 w700 c" C_TXT, FUENTE)
     d.Add("Text", "x22 y16 w500 Background" C_BG, "Ajustes")
 
     y := 62
@@ -812,7 +830,7 @@ AbrirAjustes(*) {
     y += 82
     Seccion(d, y, "OPCIONES")
     y += 24
-    ui.tgAuto := Interruptor(d, 22, y, "Volver a modo normal al desconectar el teclado principal", (*) => CambiarOpcion("auto"))
+    ui.tgAuto := Interruptor(d, 22, y, "Modo normal si no usas el teclado principal (10 min) o lo desconectas", (*) => CambiarOpcion("auto"))
     y += 32
     ui.tgOsd := Interruptor(d, 22, y, "Indicador en pantalla (volumen, micrófono…)", (*) => CambiarOpcion("osd"))
     y += 32
@@ -905,8 +923,8 @@ PintarInterruptores() {
         return
     for par in [[ui.tgAuto, gAuto], [ui.tgOsd, gOSD], [ui.tgBat, gBateria]] {
         on := par[2]
-        par[1].Opt("Background" (on ? "2563EB" : "3F3F46"))
-        par[1].SetFont("c" (on ? "FFFFFF" : "A1A1AA"))
+        par[1].Opt("Background" (on ? C_ACC : "3A3B42"))
+        par[1].SetFont("c" (on ? C_SOBREACC : C_KEYTXT))
         par[1].Text := on ? "ON" : "OFF"
     }
 }

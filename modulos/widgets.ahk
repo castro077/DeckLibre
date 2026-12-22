@@ -1,19 +1,20 @@
 ﻿; =====================================================================
 ;  DeckLibre  ·  widgets.ahk
 ;  Tarjetas pequenas en pantalla: reloj, calendario, notas rapidas,
-;  aviso de microfono silenciado y clima.
+;  aviso de microfono silenciado, clima y audifonos Bluetooth / USB (bluetooth.ahk).
+;  Si no caben en una esquina, se acomodan en columnas (ReacomodarTarjetas).
 ;  Los widgets abiertos se recuerdan y vuelven a aparecer al reiniciar.
 ; =====================================================================
 
-WidgetsLista() => ["reloj", "calendario", "notas", "clima", "micwidget"]
+WidgetsLista() => ["reloj", "calendario", "notas", "clima", "buds", "micwidget"]
 
 NombreWidget(id) {
     static nombres := Map("reloj", "Reloj", "calendario", "Calendario", "notas", "Notas rápidas"
-        , "clima", "Clima", "micwidget", "Aviso de micrófono silenciado")
+        , "clima", "Clima", "buds", "Audífonos", "micwidget", "Aviso de micrófono silenciado")
     return nombres.Has(id) ? nombres[id] : id
 }
 
-EsWidget(id) => InStr(",reloj,calendario,notas,micwidget,clima,", "," id ",")
+EsWidget(id) => InStr(",reloj,calendario,notas,micwidget,clima,buds,", "," id ",")
 
 ; Que guarda cada widget en los campos de la accion
 ParamsWidget(id, a) {
@@ -43,14 +44,13 @@ WidgetAccion(a) {
 
 ; ---------------- Abrir / cerrar / recordar ----------------
 AbrirWidget(id, pantalla := "", esquina := "", extra := "", activar := false) {
+    orden := gWidgets.Has(id) ? gWidgets[id].orden : NuevoOrden()   ; si se vuelve a abrir, conserva su lugar
     CerrarWidget(id, false)
     if (esquina = "")
         esquina := (id = "micwidget") ? "Arriba centro" : "Arriba derecha"
-    n := IsNumber(pantalla) ? Integer(pantalla) : MonitorGetPrimary()
-    if (n < 1 || n > MonitorGetCount())
-        n := MonitorGetPrimary()
+    n := PantallaReal(pantalla)
     GdipIniciar()
-    w := {id: id, mon: n, esquina: esquina, extra: extra, st: 0, gui: 0, tick: 0, rect: 0, activar: activar}
+    w := {id: id, mon: n, esquina: esquina, extra: extra, st: 0, gui: 0, tick: 0, rect: 0, activar: activar, orden: orden, fijo: false}
     gWidgets[id] := w
     cada := 0
     try {
@@ -70,6 +70,10 @@ AbrirWidget(id, pantalla := "", esquina := "", extra := "", activar := false) {
                 AbrirCapaWidget(w, 272, 184)
                 w.datos := 0, w.req := 0, w.paso := "", w.lugar := "", w.hora := ""
                 w.estadoTxt := "Buscando el clima…"
+            case "buds":
+                BudsIniciar()
+                w.altoL := 0                    ; la tarjeta se crea en BtTick con el alto que haga falta
+                w.tick := BtTick, cada := 10000
             case "notas":
                 AbrirNotas(w)
             default:
@@ -88,7 +92,7 @@ AbrirWidget(id, pantalla := "", esquina := "", extra := "", activar := false) {
         ClimaActualizar()
         SetTimer(ClimaActualizar, 1800000)      ; cada 30 minutos
     }
-    try IniWrite(n "|" esquina "|" StrReplace(extra, "|", "/"), CFG, "Widgets", id)
+    try IniWrite(pantalla "|" esquina "|" StrReplace(extra, "|", "/"), CFG, "Widgets", id)   ; el numero que elegiste, no el de Windows (cambia al conectar pantallas)
     GuardarWidgetsAbiertos()
     ActualizarMenuWidgets()
 }
@@ -117,6 +121,7 @@ CerrarWidget(id, recordar := true) {
     if recordar {
         GuardarWidgetsAbiertos()
         ActualizarMenuWidgets()
+        ReacomodarTarjetas()
     }
 }
 
@@ -149,6 +154,8 @@ MenuWidgets() {
         m := Menu()
         for id in WidgetsLista()
             m.Add(NombreWidget(id), WidgetDesdeMenu.Bind(id))
+        m.Add()
+        m.Add("Diseño de los widgets...", AbrirDiseno)
     }
     return m
 }
@@ -193,6 +200,7 @@ AbrirCapaWidget(w, ancho, alto) {
         w.st := CrearCapa(pos.x, pos.y, ancho, alto)
         w.st.k := k
         w.rect := {x: pos.x, y: pos.y, w: ancho, h: alto}
+        ReacomodarTarjetas()                  ; antes de dibujarla, para que no salte de lugar
     } finally {
         if viejo
             DllCall("SetThreadDpiAwarenessContext", "Ptr", viejo, "Ptr")
@@ -238,18 +246,158 @@ RectsOcupados(ignorar) {
     return lista
 }
 
-FondoWidget(st, radio := 18) {
-    gfx := st.gfx
-    DllCall("gdiplus\GdipGraphicsClear", "Ptr", gfx, "UInt", 0)
-    ruta := RutaRedondeada(0.5, 0.5, st.ancho - 1, st.alto - 1, radio * st.k)
-    br := Pincel(0xF2131316)
-    DllCall("gdiplus\GdipFillPath", "Ptr", gfx, "Ptr", br, "Ptr", ruta)
-    BorrarPincel(br)
-    pe := Lapiz(0x24FFFFFF, 1)
-    DllCall("gdiplus\GdipDrawPath", "Ptr", gfx, "Ptr", pe, "Ptr", ruta)
-    BorrarLapiz(pe)
-    DllCall("gdiplus\GdipDeletePath", "Ptr", ruta)
+; ---------------- Acomodo en columnas ----------------
+; Las tarjetas de una misma esquina se apilan desde la esquina; cuando ya no
+; caben hacia abajo (o hacia arriba), siguen en otra columna al lado.
+; Ademas ninguna se pone encima de otra: si las de abajo chocan con las de
+; arriba (o con las notas que dejaste a mano), se corren hacia el centro.
+; Se vuelve a acomodar todo al abrir, cerrar o cambiar de tamano una tarjeta.
+NuevoOrden() {
+    static n := 0
+    return ++n
 }
+
+; Widgets, monitor de recursos y temporizador: {orden, mon, esquina, w, h, mover}
+TarjetasEnPantalla() {
+    lista := []
+    for id, w in gWidgets {
+        if (!w.rect || w.fijo || (!w.st && !w.gui))
+            continue
+        lista.Push({orden: w.orden, mon: w.mon, esquina: w.esquina, w: w.rect.w, h: w.rect.h, mover: MoverWidget.Bind(w)})
+    }
+    if (gRec && gRec.HasOwnProp("orden"))
+        lista.Push({orden: gRec.orden, mon: gRec.mon, esquina: gRec.esquina, w: gRec.ancho, h: gRec.alto, mover: MoverCapa.Bind(gRec)})
+    if (gTimer && gTimer.capa && gTimer.capa.HasOwnProp("orden")) {
+        c := gTimer.capa
+        lista.Push({orden: c.orden, mon: c.mon, esquina: c.esquina, w: c.ancho, h: c.alto, mover: MoverCapa.Bind(c)})
+    }
+    return lista
+}
+
+; Devuelven true si la tarjeta cambio de lugar
+MoverWidget(w, x, y) {
+    if (w.rect.x = x && w.rect.y = y && !w.st)
+        return false
+    w.rect.x := x, w.rect.y := y
+    if w.st
+        return MoverCapa(w.st, x, y)
+    if w.gui
+        w.gui.Move(x, y)
+    return true
+}
+
+MoverCapa(st, x, y) {
+    if (st.x = x && st.y = y)
+        return false
+    st.x := x, st.y := y
+    MostrarCapa(st)
+    return true
+}
+
+ReacomodarTarjetas() {
+    static listo := false
+    if !listo {                               ; si cambias la resolucion o conectas otra pantalla
+        OnMessage(0x7E, (*) => SetTimer(ReacomodarTarjetas, -1500))
+        listo := true
+    }
+    viejo := DllCall("SetThreadDpiAwarenessContext", "Ptr", -4, "Ptr")
+    try {
+        grupos := Map()
+        for t in TarjetasEnPantalla() {
+            if (t.mon < 1 || t.mon > MonitorGetCount())
+                t.mon := MonitorGetPrimary()
+            if (t.esquina = "")
+                t.esquina := "Arriba derecha"
+            clave := t.mon "|" StrLower(t.esquina)
+            if !grupos.Has(clave)
+                grupos[clave] := []
+            grupos[clave].Push(t)
+        }
+        ; primero el centro de arriba (temporizador, aviso del micro), luego las esquinas
+        ; de arriba y al final las de abajo: las que llegan despues son las que se corren
+        lista := []
+        for clave, g in grupos {
+            OrdenarPor(g, (t) => t.orden)
+            e := g[1].esquina, arriba := !InStr(e, "Abajo"), centro := !InStr(e, "derecha") && !InStr(e, "izquierda")
+            g.prioridad := (arriba ? 0 : 2) + (centro ? 0 : 1) + g[1].orden / 100000
+            lista.Push(g)
+        }
+        OrdenarPor(lista, (g) => g.prioridad)
+        ocupados := []
+        for id, w in gWidgets                 ; las notas que dejaste a mano son obstaculos
+            if (w.fijo && w.rect)
+                ocupados.Push(w.rect)
+        movidas := 0
+        for g in lista
+            movidas += AcomodarGrupo(g, ocupados)
+        ; con Liquid Glass y Mica, detras de la tarjeta quedo otro pedazo del fondo de pantalla
+        if (movidas && TemaUsaFondo(TemaW()))
+            SetTimer(RedibujarTarjetas, -60)
+    } finally {
+        if viejo
+            DllCall("SetThreadDpiAwarenessContext", "Ptr", viejo, "Ptr")
+    }
+}
+
+OrdenarPor(arr, clave) {
+    loop arr.Length - 1 {
+        i := A_Index + 1, x := arr[i], j := i - 1
+        while (j >= 1 && clave(arr[j]) > clave(x))
+            arr[j + 1] := arr[j], j--
+        arr[j + 1] := x
+    }
+}
+
+AcomodarGrupo(g, ocupados) {
+    esquina := g[1].esquina
+    MonitorGetWorkArea(g[1].mon, &l, &t, &r, &b)
+    k := DpiMonitor(l, t) / 96, m := Round(16 * k), sep := Round(10 * k)
+    abajo := InStr(esquina, "Abajo")
+    modo := InStr(esquina, "derecha") ? "der" : InStr(esquina, "izquierda") ? "izq" : "cen"
+    borde := (modo = "der") ? r - m : (modo = "izq") ? l + m : l + (r - l) // 2   ; der: borde derecho; izq: izquierdo; cen: la mitad
+    cursor := abajo ? b - m : t + m
+    anchoCol := 0, enCol := 0, bloqueada := false, movidas := 0
+    for it in g {
+        loop 80 {
+            x := (modo = "der") ? borde - it.w : (modo = "izq") ? borde : borde - it.w // 2
+            y := abajo ? cursor - it.h : cursor
+            fuera := abajo ? (y < t + m) : (y + it.h > b - m)
+            if (fuera && (enCol || bloqueada)) {
+                ; otra columna, hacia el centro de la pantalla
+                ancho := Max(anchoCol, it.w)
+                if (modo = "der")
+                    borde := borde - ancho - sep
+                else if (modo = "izq")
+                    borde := borde + ancho + sep
+                else
+                    borde := borde + ancho // 2 + sep, modo := "izq"
+                cursor := abajo ? b - m : t + m
+                anchoCol := 0, enCol := 0, bloqueada := false
+                continue
+            }
+            choque := 0
+            if !fuera
+                for o in ocupados
+                    if (x < o.x + o.w && o.x < x + it.w && y < o.y + o.h && o.y < y + it.h) {
+                        choque := o
+                        break
+                    }
+            if choque {                       ; se salta la tarjeta que estorba
+                cursor := abajo ? choque.y - sep : choque.y + choque.h + sep
+                bloqueada := true
+                continue
+            }
+            break                             ; cabe aqui (o es mas alta que la pantalla)
+        }
+        movidas += it.mover.Call(Round(x), Round(y)) ? 1 : 0
+        ocupados.Push({x: Round(x), y: Round(y), w: it.w, h: it.h})
+        anchoCol := Max(anchoCol, it.w), enCol += 1
+        cursor := abajo ? y - sep : y + it.h + sep
+    }
+    return movidas
+}
+
+FondoWidget(st, radio := 18) => FondoTarjeta(st, radio * st.k * TemaW().radio)
 
 LineaW(gfx, x1, y1, x2, y2, argb, grosor) {
     pe := Lapiz(argb, grosor)
@@ -335,7 +483,7 @@ TickCalendario() {
     FondoWidget(st)
     DibujarTexto(gfx, Chr(0xE787), pad, 12 * k, 20 * k, 22 * k, fo.ico, 0xFF60A5FA, fo.izq)
     DibujarTexto(gfx, Mayuscula(FormatTime(A_YYYY A_MM "01", "MMMM yyyy")), pad + 26 * k, 12 * k, 150 * k, 22 * k, fo.item, 0xFFF4F4F5, fo.izq)
-    DibujarTexto(gfx, "SEM " Integer(SubStr(FormatTime(, "YWeek"), 5)), st.ancho - pad - 60 * k, 12 * k, 60 * k, 22 * k, fo.tit, 0xFF5B5B63, fo.der)
+    DibujarTexto(gfx, "Semana " Integer(SubStr(FormatTime(, "YWeek"), 5)), st.ancho - pad - 60 * k, 12 * k, 60 * k, 22 * k, fo.tit, 0xFF5B5B63, fo.der)
     celda := (st.ancho - 2 * pad) / 7
     for i, letra in ["L", "M", "M", "J", "V", "S", "D"]
         DibujarTexto(gfx, letra, pad + (i - 1) * celda, 42 * k, celda, 18 * k, fo.tit, i >= 6 ? 0xFF5B5B63 : 0xFF8B8B93, fo.cen)
@@ -407,7 +555,7 @@ TickMic() {
     DibujarTexto(gfx, Chr(0xE720), ix, iy, 20 * k, 20 * k, fo.ico, 0xFFF87171, fo.cen)
     LineaW(gfx, ix + 2 * k, iy + 2 * k, ix + 18 * k, iy + 18 * k, 0xFF1C1113, 4.5 * k)
     LineaW(gfx, ix + 2 * k, iy + 2 * k, ix + 18 * k, iy + 18 * k, 0xFFF87171, 1.8 * k)
-    DibujarTexto(gfx, "MICRÓFONO SILENCIADO", ix + 30 * k, 0, st.ancho - ix - 60 * k, st.alto, fo.tit, 0xFFFECACA, fo.izq)
+    DibujarTexto(gfx, "Micrófono silenciado", ix + 30 * k, 0, st.ancho - ix - 60 * k, st.alto, fo.tit, 0xFFFECACA, fo.izq)
     CirculoW(gfx, st.ancho - 26 * k, (st.alto - 8 * k) / 2, 8 * k, w.parpadeo ? 0xFFEF4444 : 0x40EF4444)
     MostrarCapa(st)
 }
@@ -425,6 +573,11 @@ ClimaActualizar() {
     if w.req                                  ; ya hay una consulta en camino
         return
     ciudad := Trim(w.extra)
+    if (ciudad = "") {                        ; sin ciudad: leer el .ini con una clave vacia tumbaba AutoHotkey
+        w.estadoTxt := "Falta la ciudad: ábrelo desde Widgets"
+        ClimaDibujar(w)
+        return
+    }
     guardado := StrSplit(IniRead(CFG, "ClimaCiudades", StrLower(ciudad), ""), "|")
     if (guardado.Length >= 3 && IsNumber(guardado[1]) && IsNumber(guardado[2])) {
         w.lugar := guardado[3]
@@ -632,7 +785,7 @@ ClimaDibujar(w) {
     FondoWidget(st)
     lugar := (w.lugar != "") ? w.lugar : w.extra
     DibujarTexto(gfx, Chr(0xE707), pad - 1 * k, 11 * k, 18 * k, 18 * k, fo.ico, 0xFF60A5FA, fo.izq)
-    DibujarTexto(gfx, StrUpper(lugar), pad + 20 * k, 11 * k, st.ancho - 2 * pad - 100 * k, 18 * k, fo.tit, GRIS, fo.izq)
+    DibujarTexto(gfx, lugar, pad + 20 * k, 11 * k, st.ancho - 2 * pad - 100 * k, 18 * k, fo.tit, GRIS, fo.izq)
     d := w.datos
     if (d && w.estadoTxt != "")
         DibujarTexto(gfx, "sin conexión", st.ancho - pad - 90 * k, 11 * k, 90 * k, 18 * k, fo.tit, 0xFFFBBF24, fo.der)
@@ -750,7 +903,7 @@ AbrirNotas(w) {
         g0 := StrSplit(IniRead(CFG, "Widgets", "notas_xy", ""), ",")
         if (g0.Length = 4 && g0[3] = w.mon && g0[4] = w.esquina && IsInteger(g0[1]) && IsInteger(g0[2]))
             if DllCall("MonitorFromPoint", "Int64", (Integer(g0[2]) << 32) | (Integer(g0[1]) & 0xFFFFFFFF), "UInt", 0, "Ptr")
-                pos := {x: Integer(g0[1]), y: Integer(g0[2])}
+                pos := {x: Integer(g0[1]), y: Integer(g0[2])}, w.fijo := true    ; la dejaste ahi a mano
         if !pos
             pos := PosicionWidget(w.mon, w.esquina, ancho, alto, k, "notas")
         fs := Max(8, Round(10 * k * 96 / A_ScreenDPI))
@@ -759,12 +912,12 @@ AbrirNotas(w) {
         g.MarginX := 0, g.MarginY := 0
         g.SetFont("s" fs " w400 c3B82F6", "Segoe MDL2 Assets")
         icono := g.Add("Text", Format("x0 y0 w{} h{} +0x200 Center Background1C1C20", ic, cab), Chr(0xE70B))
-        g.SetFont("s" Max(7, fs - 2) " w700 c" C_MUTED, "Segoe UI")
+        g.SetFont("s" Max(7, fs - 2) " w700 c" C_MUTED, FUENTE)
         titulo := g.Add("Text", Format("x{} y0 w{} h{} +0x200 Background1C1C20", ic, ancho - ic - cab, cab), "NOTAS")
         g.SetFont("s" Max(7, fs - 1) " w400 c" C_MUTED, "Segoe MDL2 Assets")
         cerrar := g.Add("Text", Format("x{} y0 w{} h{} +0x200 Center Background1C1C20", ancho - cab, cab, cab), Chr(0xE711))
         cerrar.OnEvent("Click", (*) => CerrarWidget("notas"))
-        g.SetFont("s" fs " w400 c" C_TXT, "Segoe UI")
+        g.SetFont("s" fs " w400 c" C_TXT, FUENTE)
         m := Round(12 * k)
         ed := g.Add("Edit", Format("x{} y{} w{} h{} -E0x200 +Multi +WantTab Background{}", m, cab + Round(8 * k), ancho - 2 * m, alto - cab - Round(16 * k), C_PANEL))
         try ed.Value := FileExist(ARCHIVO_NOTAS) ? FileRead(ARCHIVO_NOTAS, "UTF-8") : ""
@@ -776,6 +929,8 @@ AbrirNotas(w) {
         try DllCall("dwmapi\DwmSetWindowAttribute", "Ptr", g.Hwnd, "Int", 33, "Int*", 2, "Int", 4)          ; esquinas redondeadas (Win 11)
         try DllCall("dwmapi\DwmSetWindowAttribute", "Ptr", g.Hwnd, "Int", 34, "Int*", 0x403A3A, "Int", 4)   ; borde gris oscuro
         w.rect := {x: pos.x, y: pos.y, w: ancho, h: alto}
+        if !w.fijo
+            ReacomodarTarjetas()
     } finally {
         if viejo
             DllCall("SetThreadDpiAwarenessContext", "Ptr", viejo, "Ptr")
@@ -803,6 +958,10 @@ NotasMovida(wParam, lParam, msg, hwnd) {
         WinGetPos(&x, &y, &an, &al, "ahk_id " hwnd)
         w.rect := {x: x, y: y, w: an, h: al}
         IniWrite(x "," y "," w.mon "," w.esquina, CFG, "Widgets", "notas_xy")
+        if !w.fijo {                          ; ya no va en la columna: las demas ocupan su lugar
+            w.fijo := true
+            ReacomodarTarjetas()
+        }
     } finally {
         if viejo
             DllCall("SetThreadDpiAwarenessContext", "Ptr", viejo, "Ptr")

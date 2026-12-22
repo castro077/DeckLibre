@@ -128,8 +128,6 @@ Limpia(s) => StrReplace(StrReplace(StrReplace(s, "|", "/"), "`n", " "), "`r", ""
 
 ScAKey(sc) => Format("sc{:03X}", sc)
 
-Q(s) => '"' s '"'
-
 ; =====================================================================
 ;  RESPALDOS DE LA CONFIGURACION
 ; =====================================================================
@@ -258,11 +256,11 @@ AbrirRespaldos(*) {
     d.BackColor := C_BG
     d.MarginX := 22, d.MarginY := 18
     BarraOscura(d)
-    d.SetFont("s8 w700 c" C_MUTED, "Segoe UI")
+    d.SetFont("s8 w700 c" C_MUTED, FUENTE)
     d.Add("Text", "xm w460 Background" C_BG, "RESPALDOS AUTOMÁTICOS")
     d.SetFont("s9 w400 c" C_MUTED)
     d.Add("Text", "xm y+4 w460 Background" C_BG, "Se guarda una copia cuando cambias algo (máximo una cada 10 minutos). Se conservan las últimas 10.")
-    d.SetFont("s10 cE4E4E7")
+    d.SetFont("s10 c" C_TXT)
     lv := d.Add("ListView", "xm y+12 w460 h220 -Multi NoSort NoSortHdr -E0x200 +LV0x10000 Background" C_PANEL, ["Fecha", "Teclas"])
     Tema(lv)
     for ruta in lista {

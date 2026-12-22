@@ -75,9 +75,9 @@ MostrarHistorial(*) {
     d.BackColor := C_BG
     d.MarginX := 16, d.MarginY := 14
     BarraOscura(d)
-    d.SetFont("s8 w700 c" C_MUTED, "Segoe UI")
+    d.SetFont("s8 w700 c" C_MUTED, FUENTE)
     d.Add("Text", "xm w540 Background" C_BG, "HISTORIAL DEL PORTAPAPELES    ·    Enter o el número para pegar    ·    Esc cierra")
-    d.SetFont("s10 w400 cE4E4E7")
+    d.SetFont("s10 w400 c" C_TXT)
     lv := d.Add("ListView", "xm y+8 w540 h320 -Multi -Hdr NoSort NoSortHdr -E0x200 +LV0x10000 Background" C_PANEL, ["#", "Texto"])
     Tema(lv)
     for i, c in gClips
