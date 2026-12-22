@@ -15,9 +15,10 @@ GdipIniciar() {
     return token
 }
 
+; Los colores pasan por el tema elegido (temas.ahk)
 Pincel(argb) {
     b := 0
-    DllCall("gdiplus\GdipCreateSolidFill", "UInt", argb, "Ptr*", &b)
+    DllCall("gdiplus\GdipCreateSolidFill", "UInt", ColorTema(argb), "Ptr*", &b)
     return b
 }
 
@@ -25,7 +26,7 @@ BorrarPincel(b) => DllCall("gdiplus\GdipDeleteBrush", "Ptr", b)
 
 Lapiz(argb, grosor) {
     p := 0
-    DllCall("gdiplus\GdipCreatePen1", "UInt", argb, "Float", grosor, "Int", 2, "Ptr*", &p)
+    DllCall("gdiplus\GdipCreatePen1", "UInt", ColorTema(argb), "Float", grosor, "Int", 2, "Ptr*", &p)
     return p
 }
 
@@ -58,26 +59,37 @@ CrearFormato(alineacion) {
     return fmt
 }
 
+; La primera familia de letra que exista
+Familia(nombres*) {
+    for n in nombres {
+        f := 0
+        DllCall("gdiplus\GdipCreateFontFamilyFromName", "WStr", n, "Ptr", 0, "Ptr*", &f)
+        if f
+            return f
+    }
+    return 0
+}
+
 ; Fuentes en pixeles segun la escala de la pantalla (se crean una sola vez)
 Fuentes(k) {
     static cache := Map()
-    clave := Round(k * 100)
+    vidrio := !gSinTema && TemaW().HasOwnProp("vidrio")    ; sobre vidrio: nada delgado ni muy chico
+    clave := Round(k * 100) (vidrio ? "v" : "")
     if cache.Has(clave)
         return cache[clave]
-    famR := 0, famS := 0
-    DllCall("gdiplus\GdipCreateFontFamilyFromName", "WStr", "Segoe UI", "Ptr", 0, "Ptr*", &famR)
-    DllCall("gdiplus\GdipCreateFontFamilyFromName", "WStr", "Segoe UI Semibold", "Ptr", 0, "Ptr*", &famS)
+    ; Bahnschrift (viene con Windows): la letra estrecha de las serigrafias de los equipos
+    famR := Familia("Bahnschrift", "Segoe UI"), famS := Familia("Bahnschrift SemiBold", "Segoe UI Semibold")
     if !famS
         famS := famR
     fo := {}
-    fo.tit := CrearFuente(famS, 10.5 * k)
-    fo.lbl := CrearFuente(famR, 11 * k)
-    fo.val := CrearFuente(famS, 20 * k)
-    fo.med := CrearFuente(famS, 15 * k)
-    fo.chip := CrearFuente(famS, 12 * k)
-    fo.item := CrearFuente(famS, 13 * k)
-    fo.big := CrearFuente(famS, 20 * k)
-    fo.sub := CrearFuente(famR, 10.5 * k)
+    fo.tit := CrearFuente(famS, 11.5 * k)
+    fo.lbl := CrearFuente(famR, 11.5 * k)
+    fo.val := CrearFuente(famS, 23 * k)
+    fo.med := CrearFuente(famS, 16 * k)
+    fo.chip := CrearFuente(famS, 12.5 * k)
+    fo.item := CrearFuente(famS, 13.5 * k)
+    fo.big := CrearFuente(famS, 23 * k)
+    fo.sub := CrearFuente(famR, 11 * k)
     fo.cen := CrearFormato(1)
     famI := 0
     DllCall("gdiplus\GdipCreateFontFamilyFromName", "WStr", "Segoe MDL2 Assets", "Ptr", 0, "Ptr*", &famI)
@@ -86,11 +98,16 @@ Fuentes(k) {
     if !famI
         famI := famR
     fo.ico := CrearFuente(famI, 15 * k)
-    fo.tecla := CrearFuente(famS, 11 * k)
-    fo.mini := CrearFuente(famS, 8 * k)
-    famL := 0
-    DllCall("gdiplus\GdipCreateFontFamilyFromName", "WStr", "Segoe UI Light", "Ptr", 0, "Ptr*", &famL)
-    fo.reloj := CrearFuente(famL ? famL : famR, 38 * k)
+    fo.tecla := CrearFuente(famR, 11.5 * k)
+    fo.mini := CrearFuente(famS, 8.5 * k)
+    famL := Familia("Bahnschrift Light", "Segoe UI Light")
+    fo.reloj := CrearFuente(famL ? famL : famR, 44 * k)
+    if vidrio {
+        fo.tit := CrearFuente(famS, 11 * k)
+        fo.lbl := CrearFuente(famS, 12 * k)
+        fo.sub := CrearFuente(famS, 11.5 * k)
+        fo.reloj := CrearFuente(famS, 36 * k)
+    }
     fo.izq := CrearFormato(0)
     fo.der := CrearFormato(2)
     cache[clave] := fo
@@ -144,16 +161,22 @@ CrearCapa(x, y, ancho, alto) {
     DllCall("gdiplus\GdipSetSmoothingMode", "Ptr", gfx, "Int", 4)
     DllCall("gdiplus\GdipSetPixelOffsetMode", "Ptr", gfx, "Int", 2)
     DllCall("gdiplus\GdipSetTextRenderingHint", "Ptr", gfx, "Int", 4)
-    return {gui: gv, hdc: hdc, hbm: hbm, obm: obm, gfx: gfx, ancho: ancho, alto: alto, x: x, y: y}
+    return {gui: gv, hdc: hdc, hbm: hbm, obm: obm, gfx: gfx, ancho: ancho, alto: alto, x: x, y: y, bits: bits}
 }
 
 MostrarCapa(st) {
+    global gVidrioClaro
+    gVidrioClaro := false                     ; la tarjeta ya se pinto: los colores vuelven a los normales
+    try hwnd := st.gui.Hwnd                   ; asignado: "st.gui.Hwnd" solo en una linea seria una llamada y siempre fallaria
+    catch                                     ; otra tecla la cerro mientras se dibujaba: ya no hay que mostrarla
+        return
+    hdc := st.HasOwnProp("vid") ? VidrioComponer(st) : st.hdc   ; Liquid Glass: vidrio + contenido (vidrio.ahk)
     viejo := DllCall("SetThreadDpiAwarenessContext", "Ptr", -4, "Ptr")
     try {
         pt := Buffer(8), sz := Buffer(8), src := Buffer(8, 0)
         NumPut("Int", st.x, pt, 0), NumPut("Int", st.y, pt, 4)
         NumPut("Int", st.ancho, sz, 0), NumPut("Int", st.alto, sz, 4)
-        DllCall("UpdateLayeredWindow", "Ptr", st.gui.Hwnd, "Ptr", 0, "Ptr", pt, "Ptr", sz, "Ptr", st.hdc, "Ptr", src, "UInt", 0, "UInt*", 0x01FF0000, "UInt", 2)
+        DllCall("UpdateLayeredWindow", "Ptr", hwnd, "Ptr", 0, "Ptr", pt, "Ptr", sz, "Ptr", hdc, "Ptr", src, "UInt", 0, "UInt*", 0x01FF0000, "UInt", 2)
     } finally {
         if viejo
             DllCall("SetThreadDpiAwarenessContext", "Ptr", viejo, "Ptr")
@@ -161,6 +184,7 @@ MostrarCapa(st) {
 }
 
 CerrarCapa(st) {
+    VidrioLiberar(st)
     try DllCall("gdiplus\GdipDeleteGraphics", "Ptr", st.gfx)
     try DllCall("SelectObject", "Ptr", st.hdc, "Ptr", st.obm)
     try DllCall("DeleteObject", "Ptr", st.hbm)

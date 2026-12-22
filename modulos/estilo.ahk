@@ -13,14 +13,17 @@ BarraOscura(g) {
     try DllCall("dwmapi\DwmSetWindowAttribute", "Ptr", g.Hwnd, "UInt", 19, "Int*", 1, "UInt", 4)
 }
 
-; Boton plano hecho con un Text (se ve igual en Windows 10 y 11)
+; Boton con forma de tecla: la cara y, abajo, su canto oscuro. El principal es
+; color hueso. Hecho con Text (se ve igual en Windows 10 y 11)
 Boton(g, opts, texto, fn, primario := false) {
-    bg := primario ? "2563EB" : "34343A"
-    fg := primario ? "FFFFFF" : "E4E4E7"
+    bg := primario ? C_ACC : C_KEY
+    fg := primario ? C_SOBREACC : C_TXT
     c := g.Add("Text", opts " +0x200 +0x80 Center Background" bg, texto)
     c.SetFont("c" fg)
+    c.GetPos(&x, &y, &w, &h)
+    canto := g.Add("Text", Format("x{} y{} w{} h3 Background{}", x, y + h, w, primario ? "9F9A8E" : C_CANTO))
     c.OnEvent("Click", (ctl, *) => gApagados.Has(ctl.Hwnd) ? 0 : fn(ctl))
-    gHoverMap[c.Hwnd] := {c: c, bg: bg, fg: fg, hov: primario ? "3B82F6" : "45454D"}
+    gHoverMap[c.Hwnd] := {c: c, bg: bg, fg: fg, hov: primario ? "F6F2E9" : "3A3B42", canto: canto, colCanto: primario ? "9F9A8E" : C_CANTO}
     return c
 }
 
@@ -33,15 +36,19 @@ SetActivo(c, on) {
         c.SetFont("c" info.fg)
     } else {
         gApagados[c.Hwnd] := true
-        c.Opt("Background27272A")
-        c.SetFont("c52525B")
+        c.Opt("Background26272B")
+        c.SetFont("c55534F")
     }
     c.Redraw()
+    if info.HasOwnProp("canto") {               ; apagado: la tecla queda plana, sin canto claro
+        info.canto.Opt("Background" (on ? info.colCanto : C_CANTO))
+        info.canto.Redraw()
+    }
 }
 
 Seccion(g, y, texto) {
-    g.SetFont("s8 w700 c" C_MUTED)
-    g.Add("Text", "x20 y" y " w200 Background" C_BG, texto)
+    g.SetFont("s10 w600 c" C_MUTED)
+    g.Add("Text", "x20 y" (y - 2) " w300 Background" C_BG, StrUpper(SubStr(texto, 1, 1)) StrLower(SubStr(texto, 2)))
 }
 
 Leyenda(g, x, y, color, texto) {

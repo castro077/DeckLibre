@@ -30,6 +30,8 @@ global TIPOS := [
     {id: "notas",      n: "Notas rápidas", f: [["Pantalla", ["1", "2", "3"]], ["Esquina", ESQUINAS], ["Siempre encima", ["Sí", "No"]]], h: "Una nota para apuntar lo que sea. Se guarda sola. Arrástrala desde la barra de arriba."},
     {id: "micwidget",  n: "Aviso de micrófono silenciado", f: [["Pantalla", ["1", "2", "3"]], ["Dónde", ["Arriba centro", "Abajo centro", "Arriba derecha", "Arriba izquierda", "Abajo derecha", "Abajo izquierda"]]], h: "Solo aparece cuando tu micrófono está silenciado, para que no hables sin que te escuchen."},
     {id: "clima",      n: "Clima", f: [["Ciudad", ["Villavicencio", "Bogotá", "Medellín", "Cali", "Barranquilla"]], ["Pantalla", ["1", "2", "3"]], ["Esquina", ESQUINAS]], h: "Temperatura, probabilidad de lluvia y los próximos 3 días. Gratis, sin cuenta (Open-Meteo). Se actualiza cada 30 min."},
+    {id: "budsctl",    n: "Audífonos: conectar, salida de audio, batería, cancelación de ruido…", f: [["Qué hacer", BtOpciones()], ["Audífonos o parlante  (vacío = los que estén conectados)", "@audiobt"]], h: "Conectar, desconectar y batería: cualquier audífono Bluetooth. Salida de audio: Bluetooth y USB (con receptor). Cancelación de ruido, ecualizador y hacer sonar: solo Redmi / Xiaomi Buds."},
+    {id: "buds",       n: "Audífonos en pantalla (Bluetooth y USB)", f: [["Pantalla", ["1", "2", "3"]], ["Esquina", ESQUINAS], ["Mostrar", ["Solo los conectados", "Todos los emparejados"]]], h: "Tus audífonos y parlantes conectados: la batería de los Bluetooth y el volumen de los USB. Con Redmi Buds también cada lado, el estuche y el modo de ruido."},
     {id: "brillo",   n: "Brillo de la pantalla integrada", f: [["Cambio  (+10 sube, -10 baja, o un número fijo)", ["+10", "-10", "+5", "-5", "100", "50", "20"]]], h: "Solo funciona con la pantalla integrada de la laptop. Si mantienes la tecla, sigue cambiando."},
     {id: "sistema",  n: "Teclas de sistema (bloquear, apagar pantalla, proyectar…)", f: [["Acción", ["Bloquear el PC", "Apagar la pantalla", "Suspender", "Hibernar", "Mostrar escritorio", "Vista de tareas", "Captura de pantalla (recorte)", "Solo pantalla de la PC", "Duplicar pantallas", "Extender pantallas", "Solo segunda pantalla", "Notificaciones / no molestar", "Configuración rápida (wifi, bluetooth)", "Panel de emojis", "Vaciar papelera", "Apagar el PC", "Reiniciar", "Cerrar sesión"]]], h: "Apagar, reiniciar, cerrar sesión y vaciar la papelera piden confirmación."},
     {id: "edicion",  n: "Copiar, pegar y editar texto", f: [["Acción", ["Copiar", "Cortar", "Pegar", "Pegar sin formato", "Deshacer", "Rehacer", "Seleccionar todo", "Buscar", "Guardar", "MAYÚSCULAS", "minúsculas", "Tipo Título", "Tipo oración", "Quitar espacios de más"]]], h: "Las de convertir (MAYÚSCULAS, Tipo Título…) trabajan sobre el texto que tengas seleccionado."},
@@ -99,6 +101,7 @@ global VISUAL := Map(
     "salida",       ["audio",    0xE7F5, "Salida de audio"],
     "sonido",       ["audio",    0xE8D6, "Sonido al micrófono"],
     "media",        ["audio",    0xE768, "Multimedia"],
+    "budsctl",      ["audio",    0xE7F6, "Audífonos"],
     "abrir",        ["apps",     0xE8A7, "Abrir app o web"],
     "ventana",      ["apps",     0xE7F4, "Mover a otra pantalla"],
     "acomodar",     ["apps",     0xE7C4, "Acomodar ventana"],
@@ -117,6 +120,7 @@ global VISUAL := Map(
     "calendario",   ["pantalla", 0xE787, "Calendario"],
     "notas",        ["pantalla", 0xE70B, "Notas rápidas"],
     "clima",        ["pantalla", 0xE753, "Clima"],
+    "buds",         ["pantalla", 0xE7F6, "Audífonos"],
     "micwidget",    ["pantalla", 0xE720, "Aviso de mic"],
     "esperar",      ["pantalla", 0xE81C, "Esperar (macro)"]
 )

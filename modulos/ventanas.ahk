@@ -33,19 +33,79 @@ Abrir(a) {
         if (exe != "")
             for h in WinGetList("ahk_exe " exe)
                 antes[h] := true
+        todas := Map()                        ; y todas las ventanas, por si la app abre la suya con otro .exe
+        for h in WinGetList()
+            todas[h] := true
+        fgAntes := WinExist("A")
         SplitPath(Trim(destino, '"'), , &dir)
-        Run(destino, (dir != "" && DirExist(dir)) ? dir : "")   ; carpeta de trabajo (OBS la necesita)
-        if (exe = "" || mon = 0)
-            return
-        hwnd := EsperarVentana(exe, antes, 15)
-        if !hwnd
-            hwnd := BuscarVentana(exe, Map())   ; algunas apps reutilizan su ventana
-        if !hwnd
-            return
-        EsperarQuieta(hwnd)   ; deja que el programa termine de acomodarse solo
+        AbrirComoUsuario(destino, (dir != "" && DirExist(dir)) ? dir : "")   ; carpeta de trabajo (OBS la necesita)
+        if (exe != "" && mon > 0)
+            EsperarYMover(exe, antes, todas, fgAntes, mon)   ; sin trabar la tecla mientras el programa arranca
+        return
     }
     if (mon > 0)
         MoverAMonitor(hwnd, mon)
+}
+
+; Abre un programa, archivo, carpeta o pagina como lo haria el menu Inicio:
+; por medio del Explorador. Es casi instantaneo y, aunque DeckLibre corra como
+; administrador, el programa abre con permisos normales (como siempre).
+AbrirComoUsuario(destino, dir := "") {
+    p := SepararComando(destino)
+    if A_IsAdmin {
+        try {
+            ExplorerEjecutar(p[1], p[2], dir)
+            return
+        }
+    }
+    Run((p[2] = "" && FileExist(p[1])) ? '"' p[1] '"' : destino, dir)
+}
+
+; "C:\x\a.exe" -arg  /  C:\x\a.exe -arg  /  explorer.exe shell:...  ->  [archivo, argumentos]
+SepararComando(cmd) {
+    cmd := Trim(cmd)
+    if FileExist(Trim(cmd, '"'))
+        return [Trim(cmd, '"'), ""]
+    if RegExMatch(cmd, '^"([^"]+)"\s*(.*)$', &m)
+        return [m[1], m[2]]
+    if RegExMatch(cmd, 'i)^(.+?\.(?:exe|bat|cmd|com|lnk))\s+(.*)$', &m)
+        return [m[1], m[2]]
+    return [cmd, ""]                          ; paginas web, shell:..., ms-settings:...
+}
+
+; IShellDispatch2.ShellExecute del escritorio (el proceso del Explorador)
+ExplorerEjecutar(archivo, args := "", dir := "", verbo := "", mostrar := 1) {
+    static IID_DISP := GuidBuf("{00020400-0000-0000-C000-000000000046}")
+    escritorio := ComObject("Shell.Application").Windows.FindWindowSW(0, 0, 8, 0, 1)   ; SWC_DESKTOP, SWFO_NEEDDISPATCH
+    tlb := ComObjQuery(escritorio, "{4C96BE40-915C-11CF-99D3-00AA004AE837}", "{000214E2-0000-0000-C000-000000000046}")   ; IShellBrowser
+    sv := 0, disp := 0
+    ComCall(15, tlb, "Ptr*", &sv)                                 ; QueryActiveShellView
+    try ComCall(15, sv, "UInt", 0, "Ptr", IID_DISP, "Ptr*", &disp) ; IShellView::GetItemObject
+    finally ObjRelease(sv)
+    ComObjFromPtr(disp).Application.ShellExecute(archivo, args, dir, verbo, mostrar)
+}
+
+; Espera la ventana nueva en segundo plano (hasta 15 s) y la lleva a su pantalla
+EsperarYMover(exe, antes, todas, fgAntes, mon) {
+    fin := A_TickCount + 15000
+    revisar() {
+        h := BuscarVentana(exe, antes)
+        if !h {                               ; Steam, por ejemplo, abre su ventana con otro .exe
+            fg := WinExist("A")
+            if (fg && fg != fgAntes && !todas.Has(fg) && EsVentanaPrincipal(fg))
+                h := fg
+        }
+        if (!h && A_TickCount > fin)
+            h := BuscarVentana(exe, Map())    ; algunas apps reutilizan su ventana
+        if (!h && A_TickCount <= fin)
+            return
+        SetTimer(revisar, 0)
+        if h {
+            EsperarQuieta(h)                  ; deja que el programa termine de acomodarse solo
+            MoverAMonitor(h, mon)
+        }
+    }
+    SetTimer(revisar, 150)
 }
 
 ; Ventana "de verdad" (no tooltips, splash ni ventanas invisibles)
@@ -118,6 +178,7 @@ MonitorDeVentana(hwnd) {
 MoverAMonitor(hwnd, n) {
     if (n > MonitorGetCount())
         return
+    n := PantallaReal(n)
     viejo := DllCall("SetThreadDpiAwarenessContext", "Ptr", -4, "Ptr")
     try {
         MonitorGetWorkArea(n, &l, &t, &r, &b)
@@ -151,15 +212,37 @@ MoverAMonitor(hwnd, n) {
         DllCall("SetThreadDpiAwarenessContext", "Ptr", viejo, "Ptr")
 }
 
+; Numero de pantalla que elige la gente -> numero de Windows. La 1 es siempre la
+; principal y las demas siguen de izquierda a derecha. Windows renumera sus
+; pantallas al conectar o quitar una, y los widgets terminaban en la otra pantalla.
+PantallaReal(n) {
+    orden := OrdenPantallas()
+    return (IsNumber(n) && n >= 1 && n <= orden.Length) ? orden[Integer(n)] : MonitorGetPrimary()
+}
+
+OrdenPantallas() {
+    p := MonitorGetPrimary(), otras := []
+    loop MonitorGetCount()
+        if (A_Index != p) {
+            MonitorGet(A_Index, &l)
+            otras.Push({i: A_Index, l: l})
+        }
+    OrdenarPor(otras, (o) => o.l)
+    out := [p]
+    for o in otras
+        out.Push(o.i)
+    return out
+}
+
 ; Muestra un numero grande en cada pantalla (la numeracion que usa DeckLibre)
 IdentificarPantallas(*) {
     guis := []
-    loop MonitorGetCount() {
-        MonitorGetWorkArea(A_Index, &l, &t, &r, &b)
+    for num, real in OrdenPantallas() {
+        MonitorGetWorkArea(real, &l, &t, &r, &b)
         g := Gui("+AlwaysOnTop -Caption +ToolWindow +E0x20")
         g.BackColor := "1F2937"
-        g.SetFont("s72 bold cFFFFFF", "Segoe UI")
-        g.Add("Text", "w200 Center", A_Index)
+        g.SetFont("s72 bold cFFFFFF", FUENTE)
+        g.Add("Text", "w200 Center", num)
         g.Show("NA x" (l + ((r - l) - 240) // 2) " y" (t + ((b - t) - 160) // 2))
         guis.Push(g)
     }

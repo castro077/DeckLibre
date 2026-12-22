@@ -31,8 +31,9 @@ IniciarTimer(modo, minutos, esquina) {
         ancho := Round(236 * k), alto := Round(64 * k), m := Round(16 * k)
         pos := PosicionWidget(MonitorGetPrimary(), esquina, ancho, alto, k), x := pos.x, y := pos.y
         st := CrearCapa(x, y, ancho, alto)
-        st.k := k
+        st.k := k, st.mon := MonitorGetPrimary(), st.esquina := esquina, st.orden := NuevoOrden()
         gTimer.capa := st
+        ReacomodarTarjetas()
     } finally {
         if viejo
             DllCall("SetThreadDpiAwarenessContext", "Ptr", viejo, "Ptr")
@@ -66,6 +67,7 @@ DetenerTimer(avisar := false) {
     if gTimer.capa
         CerrarCapa(gTimer.capa)
     gTimer := 0
+    ReacomodarTarjetas()
     if avisar
         OSD("Temporizador detenido", , "8B8B93", Chr(0xE71A))
 }
@@ -134,15 +136,7 @@ DibujarTimer() {
         color := 0xFFA78BFA
     else
         color := 0xFF60A5FA
-    DllCall("gdiplus\GdipGraphicsClear", "Ptr", gfx, "UInt", 0)
-    ruta := RutaRedondeada(0.5, 0.5, st.ancho - 1, st.alto - 1, (st.alto - 1) / 2)
-    br := Pincel(0xF2131316)
-    DllCall("gdiplus\GdipFillPath", "Ptr", gfx, "Ptr", br, "Ptr", ruta)
-    BorrarPincel(br)
-    pe := Lapiz(0x24FFFFFF, 1)
-    DllCall("gdiplus\GdipDrawPath", "Ptr", gfx, "Ptr", pe, "Ptr", ruta)
-    BorrarLapiz(pe)
-    DllCall("gdiplus\GdipDeletePath", "Ptr", ruta)
+    FondoTarjeta(st, (st.alto - 1) / 2)      ; pildora con el diseno elegido
 
     ; anillo de progreso
     cx := 14 * k, cy := 12 * k, dd := 40 * k
@@ -162,11 +156,11 @@ DibujarTimer() {
     }
 
     if (gTimer.modo = "pomodoro")
-        etiqueta := (gTimer.fase = "descanso" ? "DESCANSO" : "ENFOQUE") "  ·  ciclo " (gTimer.ciclos + (gTimer.fase = "enfoque" ? 1 : 0))
+        etiqueta := (gTimer.fase = "descanso" ? "Descanso" : "Enfoque") ", ciclo " (gTimer.ciclos + (gTimer.fase = "enfoque" ? 1 : 0))
     else
-        etiqueta := (gTimer.modo = "cronometro") ? "CRONÓMETRO" : "TEMPORIZADOR"
+        etiqueta := (gTimer.modo = "cronometro") ? "Cronómetro" : "Temporizador"
     if gTimer.pausado
-        etiqueta .= "  ·  PAUSA"
+        etiqueta .= ", en pausa"
     tiempo := (gTimer.modo = "cronometro") ? FmtTiempo(gTimer.transcurrido) : FmtTiempo(gTimer.total - gTimer.transcurrido + 999)
     DibujarTexto(gfx, etiqueta, 66 * k, 9 * k, 160 * k, 16 * k, fo.tit, 0xFF8B8B93, fo.izq)
     DibujarTexto(gfx, tiempo, 66 * k, 24 * k, 160 * k, 30 * k, fo.val, 0xFFF4F4F5, fo.izq)

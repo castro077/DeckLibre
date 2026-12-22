@@ -26,10 +26,19 @@ IniciarAHI() {
 ; =====================================================================
 ResolverBotonera() {
     global gBotoneraId
+    static avisado := false
     h := IniRead(CFG, "General", "BotoneraHandle", "")
     gBotoneraId := 0
     if (h != "")
         try gBotoneraId := AHI.Instance.GetDeviceIdFromHandle(false, h, 1)
+    ; guardada pero no aparece: desconectada, o el driver Interception se quedo sin sus 10 espacios
+    ; (no los libera al desconectar aparatos hasta que reinicias Windows)
+    if (h != "" && !gBotoneraId && !avisado) {
+        avisado := true
+        Registrar("No encuentro la botonera (" h "): desconectada o Interception sin espacios", "AVISO")
+        OSD("No encuentro tu botonera  ·  si está conectada, reinicia Windows", , "FBBF24", Chr(0xE765), 6000, true)
+    } else if gBotoneraId
+        avisado := false
 }
 
 ListaTeclados() {
@@ -49,11 +58,18 @@ PrincipalPresente() {
     return 0
 }
 
+; Un receptor inalambrico sigue conectado aunque el teclado este apagado: por eso
+; el principal cuenta solo si escribiste en el hace poco (MINUTOS_PRINCIPAL)
 RevisarPrincipal() {
-    global gPrincipalPresente
-    if (gPrincipalHandle = "" || gCapturando)
+    global gPrincipalPresente, gPrincipalUso
+    if gCapturando
         return
-    p := PrincipalPresente()
+    EscucharPrincipal()
+    if (gPrincipalHandle = "")
+        return
+    if (gPrincipalPresente = -1)                 ; al abrir o recargar cuenta como usado: arranca en botonera, no en normal sin avisar
+        gPrincipalUso := A_TickCount
+    p := PrincipalPresente() && gPrincipalUso && A_TickCount - gPrincipalUso < MINUTOS_PRINCIPAL * 60000
     if (p = gPrincipalPresente)
         return
     primera := (gPrincipalPresente = -1)
@@ -65,6 +81,28 @@ RevisarPrincipal() {
     if gAuto
         SetModo(p ? "botonera" : "normal", !primera)
     ActualizarEstadoGui()
+}
+
+; El principal se escucha sin bloquear nada (solo para saber cuando lo usas), y solo con el modo automatico
+EscucharPrincipal(forzar := false) {
+    static id := 0
+    nuevo := 0
+    if (gAuto && gPrincipalHandle != "")
+        try nuevo := AHI.Instance.GetDeviceIdFromHandle(false, gPrincipalHandle, 1)
+    if (nuevo = id && !forzar)
+        return
+    if id
+        try AHI.UnsubscribeKeyboard(id)
+    id := nuevo
+    if id
+        try AHI.SubscribeKeyboard(id, false, PrincipalUsado)
+}
+
+PrincipalUsado(code, state) {
+    global gPrincipalUso
+    gPrincipalUso := A_TickCount
+    if (gPrincipalPresente = 0)                  ; volviste a escribir en el: de vuelta a modo botonera al momento
+        SetTimer(RevisarPrincipalUnaVez, -1)
 }
 
 ; Pide presionar una tecla y detecta de que teclado vino
@@ -98,6 +136,7 @@ DetectSoltar() {
     SetTimer(DetectTimeout, 0)
     ToolTip()
     gCapturando := false
+    EscucharPrincipal(true)                      ; quitar todo tambien quito la escucha del principal
 }
 
 DetectFin(id, handle, cual) {
@@ -118,6 +157,7 @@ DetectFin(id, handle, cual) {
     }
     GuardarConfig()
     AplicarSuscripciones()
+    RevisarPrincipal()
     LlenarDispositivos()
     ActualizarEstadoGui()
     if gDetect.fin
@@ -133,8 +173,27 @@ DetectTimeout() {
 ; Windows avisa cuando se conecta o desconecta un dispositivo (DBT_DEVNODES_CHANGED = 7).
 ; Asi no hay que revisar a cada rato (antes era cada 3 segundos).
 AlCambiarDispositivos(wParam, *) {
-    if (wParam = 7)
-        SetTimer(RevisarPrincipalUnaVez, -1500)
+    if (wParam = 7) {
+        SetTimer(RevisarDispositivos, -1500)
+        SetTimer(BtRefrescar, -2500)         ; tal vez conectaste unos audifonos
+    }
+}
+
+; El PC desperto (PBT_APMRESUMEAUTOMATIC): Windows pudo volver a conectar los teclados
+AlDespertar(wParam, *) {
+    if (wParam = 0x12)
+        SetTimer(RevisarDispositivos, -3000)
+}
+
+; Al reconectarse, la botonera puede quedar con otro ID de Interception
+RevisarDispositivos() {
+    if gCapturando
+        return
+    antes := gBotoneraId
+    ResolverBotonera()
+    if (gBotoneraId != antes)
+        AplicarSuscripciones()
+    RevisarPrincipal()
 }
 
 RevisarPrincipalUnaVez() => RevisarPrincipal()

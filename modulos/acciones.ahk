@@ -41,6 +41,7 @@ AplicarSuscripciones() {
             try {
                 AHI.SubscribeKey(gBotoneraId, sc, true, AlTeclear.Bind(sc))
                 quedan.Push(sc)
+                SoltarSiApretada(sc)
             }
         }
         gSubs := quedan
@@ -55,8 +56,17 @@ AplicarSuscripciones() {
         try {
             AHI.SubscribeKey(gBotoneraId, sc, true, AlTeclear.Bind(sc))
             gSubs.Push(sc)
+            SoltarSiApretada(sc)
         }
     }
+}
+
+; Si la tecla estaba apretada, Windows nunca veria que se solto (el driver la bloquea desde ahora)
+; y quedaria pegada: pasaba con Ctrl al apretar Ctrl+Alt+F12 en la laptop
+SoltarSiApretada(sc) {
+    n := Format("sc{:03X}", sc)
+    if GetKeyState(n)
+        Send("{Blind}{" n " up}")
 }
 
 ListaIgual(a, b) {
@@ -129,11 +139,9 @@ AlTeclear(sc, state) {
     }
 }
 
-EjecutarTecla(sc) => EjecutarLista(sc, "acciones")
-
 EjecutarAcciones(k, cual := "acciones") {
     lista := ListaDe(k, cual)
-    if (cual = "acciones" && k.nombre != "" && lista.Length && !InStr("volgen,volapp,mutegen,muteapp,mic,modo,ventana,recursos,salida,hoja,sonido,acomodar,espacio,portapapeles,temporizador,brillo,sistema,edicion,reloj,calendario,notas,micwidget,clima", lista[1].t))
+    if (cual = "acciones" && k.nombre != "" && lista.Length && !InStr("volgen,volapp,mutegen,muteapp,mic,modo,ventana,recursos,salida,hoja,sonido,acomodar,espacio,portapapeles,temporizador,brillo,sistema,edicion,reloj,calendario,notas,micwidget,clima,buds,budsctl", lista[1].t))
         OSD(k.nombre, , , Chr(0xE945))
     for a in lista {
         try {
@@ -234,8 +242,10 @@ EjecutarAccion(a) {
             MostrarHistorial()
         case "temporizador":
             TemporizadorAccion(a)
-        case "reloj", "calendario", "notas", "micwidget", "clima":
+        case "reloj", "calendario", "notas", "micwidget", "clima", "buds":
             WidgetAccion(a)
+        case "budsctl":
+            BtAccion(a)
         case "brillo":
             Brillo(a.p1)
         case "sistema":
@@ -265,10 +275,29 @@ NombreLista(cual) => (cual = "mantener") ? "Mantener" : (cual = "doble") ? "Dobl
 ; Ejecuta una de las listas de la tecla
 EjecutarLista(sc, cual := "acciones", k := 0) {
     global gTeclaActual
+    static tarjetaEnCurso := false
     if !IsObject(k)
         k := TeclaEfectiva(sc)
     if !k
         return
+    ; Las que abren o cierran tarjetas van una por una: si otra tecla cerraba una
+    ; tarjeta a mitad de dibujarla, la accion fallaba ("Gui has no window")
+    tarjeta := false
+    for a in ListaDe(k, cual)
+        tarjeta := tarjeta || InStr(",recursos,reloj,calendario,notas,micwidget,clima,buds,temporizador,hoja,portapapeles,", "," a.t ",")
+    if (tarjeta && tarjetaEnCurso) {
+        SetTimer(EjecutarLista.Bind(sc, cual, k), -30)
+        return
+    }
+    if tarjeta
+        tarjetaEnCurso := true
+    try EjecutarListaYa(sc, cual, k)
+    if tarjeta
+        tarjetaEnCurso := false
+}
+
+EjecutarListaYa(sc, cual, k) {
+    global gTeclaActual
     gTeclaActual := sc
     gEnCurso[sc] := true
     inicio := A_TickCount

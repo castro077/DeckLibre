@@ -16,9 +16,12 @@ GuidBuf(s) {
 ; Devuelve los controles de volumen (ISimpleAudioVolume) de todas las
 ; sesiones de audio de ese .exe, en todas las salidas de sonido activas
 SesionesDeApp(exe) {
-    static IID_MGR2 := GuidBuf("{77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F}")
+    static IID_MGR2 := GuidBuf("{77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F}"), cache := Map()
     vols := []
     exe := Trim(exe)
+    ; al mantener la tecla se repite muchas veces: leer los ~300 procesos cada vez costaba 12 ms
+    if (cache.Has(exe) && A_TickCount - cache[exe].t < 2000)
+        return cache[exe].vols
     procs := MapaProcesos()
     enum := ComObject("{BCDE0395-E52F-467C-8E3D-C4579291692E}", "{A95664D2-9614-4F35-A746-DE8DB63617E6}")
     col := 0
@@ -55,6 +58,8 @@ SesionesDeApp(exe) {
             try vols.Push(ComObjQuery(c2, "{87CE5498-68D6-44E5-9215-6DA47EF883D8}"))
         }
     }
+    if vols.Length                               ; sin sesiones no se guarda: si la app empieza a sonar, se nota al momento
+        cache[exe] := {vols: vols, t: A_TickCount}
     return vols
 }
 
